@@ -1,0 +1,1451 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calculadora de Sensores - Cintas Transportadoras</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    html, body { height: 100%; margin: 0; padding: 0; }
+    body { background: #0f1219; font-family: 'Outfit', sans-serif; }
+    .login-container { max-width: 400px; margin: 100px auto; }
+    .card { background: rgba(22, 26, 35, 0.95); border: 1px solid rgba(245,158,11,0.2); border-radius: 20px; }
+    .input-field { background: rgba(15,18,25,0.8); border: 2px solid rgba(245,158,11,0.25); color: white; }
+    .input-field:focus { border-color: #f59e0b; outline: none; }
+    .hidden { display: none !important; }
+    
+    @keyframes conveyorMove {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-80px); }
+    }
+    @keyframes conveyorMoveReverse {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(80px); }
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .conveyor-bg {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .belt-track {
+      position: absolute;
+      height: 28px;
+      overflow: hidden;
+      opacity: 0.08;
+    }
+    .belt-surface {
+      display: flex;
+      animation: conveyorMove 1.5s linear infinite;
+      width: calc(100% + 160px);
+    }
+    .belt-track.reverse .belt-surface {
+      animation: conveyorMoveReverse 2s linear infinite;
+    }
+    .belt-segment {
+      min-width: 80px;
+      height: 28px;
+      border-right: 3px solid rgba(245, 158, 11, 0.5);
+    }
+    .input-glow:focus {
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25), 0 0 20px rgba(245, 158, 11, 0.1);
+    }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); border-radius: 3px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(245, 158, 11, 0.4); border-radius: 3px; }
+    .tab-btn { transition: all 0.3s ease; }
+    .tab-btn.active { background: rgba(245, 158, 11, 0.2) !important; border-color: #f59e0b !important; }
+    .loading-spinner {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(245, 158, 11, 0.2);
+      border-top-color: #f59e0b;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .modal-backdrop {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    .modal-content {
+      background: #161a23;
+      border: 1px solid rgba(245, 158, 11, 0.15);
+      border-radius: 16px;
+      max-width: 600px;
+      width: 90%;
+      max-height: 90%;
+      overflow-y: auto;
+    }
+    .toast-notification {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: white;
+      padding: 16px 24px;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.3);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 600;
+      font-size: 16px;
+      animation: slideInUp 0.4s ease-out;
+      z-index: 2000;
+    }
+    @keyframes slideInUp {
+      from { opacity: 0; transform: translateY(30px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideOutDown {
+      from { opacity: 1; transform: translateY(0); }
+      to { opacity: 0; transform: translateY(30px); }
+    }
+    .toast-notification.hide {
+      animation: slideOutDown 0.4s ease-out forwards;
+    }
+
+    /* Estilos para pantallas de autenticación */
+    .auth-screen {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      background: #0f1219;
+    }
+    .auth-screen.active {
+      display: flex;
+    }
+    .auth-container {
+      max-width: 400px;
+      width: 90%;
+      background: rgba(22, 26, 35, 0.95);
+      border: 1px solid rgba(245, 158, 11, 0.2);
+      border-radius: 20px;
+      padding: 2rem;
+    }
+    .auth-title {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #f59e0b;
+      text-align: center;
+      margin-bottom: 1rem;
+    }
+    .auth-subtitle {
+      color: #9ca3af;
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+    .auth-input {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      background: rgba(15, 18, 25, 0.8);
+      border: 2px solid rgba(245, 158, 11, 0.25);
+      border-radius: 0.5rem;
+      color: white;
+      font-size: 1rem;
+      outline: none;
+    }
+    .auth-input:focus {
+      border-color: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+    }
+    .auth-button {
+      width: 100%;
+      padding: 0.75rem;
+      border-radius: 0.5rem;
+      font-weight: bold;
+      transition: all 0.2s;
+      cursor: pointer;
+    }
+    .auth-button.primary {
+      background: #f59e0b;
+      color: #0f1219;
+    }
+    .auth-button.primary:hover {
+      background: #d97706;
+    }
+    .auth-button.google {
+      background: white;
+      color: #1f2937;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+    .auth-button.google:hover {
+      background: #f3f4f6;
+    }
+    .auth-link {
+      color: #f59e0b;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+    .auth-link:hover {
+      text-decoration: underline;
+    }
+    .auth-divider {
+      display: flex;
+      align-items: center;
+      text-align: center;
+      color: #6b7280;
+      margin: 1rem 0;
+    }
+    .auth-divider::before,
+    .auth-divider::after {
+      content: '';
+      flex: 1;
+      border-bottom: 1px solid #374151;
+    }
+    .auth-divider span {
+      padding: 0 0.5rem;
+    }
+    .auth-error {
+      color: #ef4444;
+      text-align: center;
+      margin-top: 0.5rem;
+      font-size: 0.875rem;
+    }
+  </style>
+  <style>body { box-sizing: border-box; }</style>
+</head>
+<body class="h-full overflow-auto" style="background: #0f1219; font-family: 'Outfit', sans-serif;">
+
+  <!-- Fondo animado de cintas (siempre visible) -->
+  <div class="conveyor-bg" aria-hidden="true">
+    <div class="belt-track" style="top: 8%; left: 0; right: 0;"><div class="belt-surface" id="belt1"></div></div>
+    <div class="belt-track reverse" style="top: 22%; left: 0; right: 0;"><div class="belt-surface" id="belt2"></div></div>
+    <div class="belt-track" style="top: 38%; left: 0; right: 0;"><div class="belt-surface" id="belt3"></div></div>
+    <div class="belt-track reverse" style="top: 55%; left: 0; right: 0;"><div class="belt-surface" id="belt4"></div></div>
+    <div class="belt-track" style="top: 70%; left: 0; right: 0;"><div class="belt-surface" id="belt5"></div></div>
+    <div class="belt-track reverse" style="top: 85%; left: 0; right: 0;"><div class="belt-surface" id="belt6"></div></div>
+  </div>
+
+  <!-- ===== PANTALLAS DE AUTENTICACIÓN ===== -->
+  <!-- Loading screen -->
+  <div id="loading-screen" class="auth-screen active">
+    <div class="auth-container text-center">
+      <div class="loading-spinner mb-4"></div>
+      <p class="text-gray-300">Verificando sesión...</p>
+    </div>
+  </div>
+
+  <!-- Login screen -->
+  <div id="login-screen" class="auth-screen">
+    <div class="auth-container">
+      <h2 class="auth-title">👷 Calculadora de Sensores</h2>
+      <p class="auth-subtitle">Cintas Transportadoras</p>
+      <h3 class="text-2xl font-bold text-amber-500 mb-6 text-center">🔐 Acceso</h3>
+
+      <button id="google-login" class="auth-button google mb-4">
+        <svg class="w-5 h-5" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+        </svg>
+        Continuar con Google
+      </button>
+
+      <div class="auth-divider"><span>O con email</span></div>
+
+      <form id="login-form">
+        <input type="email" id="login-email" placeholder="Correo electrónico" class="auth-input mb-4" required>
+        <input type="password" id="login-password" placeholder="Contraseña" class="auth-input mb-4" required>
+        <button type="submit" class="auth-button primary">Iniciar Sesión</button>
+      </form>
+
+      <p class="text-center mt-4 text-gray-400">
+        ¿No tienes cuenta? <button id="show-register" class="auth-link">Regístrate con email</button>
+      </p>
+    </div>
+  </div>
+
+  <!-- Register screen -->
+  <div id="register-screen" class="auth-screen">
+    <div class="auth-container">
+      <h2 class="auth-title">👷 Calculadora de Sensores</h2>
+      <p class="auth-subtitle">Cintas Transportadoras</p>
+      <h3 class="text-2xl font-bold text-amber-500 mb-6 text-center">📝 Registro</h3>
+
+      <form id="register-form">
+        <input type="email" id="register-email" placeholder="Correo electrónico" class="auth-input mb-4" required>
+        <input type="password" id="register-password" placeholder="Contraseña (mínimo 6 caracteres)" class="auth-input mb-4" required>
+        <button type="submit" class="auth-button primary">Crear Cuenta</button>
+      </form>
+
+      <p class="text-center mt-4 text-gray-400">
+        <button id="show-login" class="auth-link">Volver al login</button>
+      </p>
+    </div>
+  </div>
+
+  <!-- Verify email screen -->
+  <div id="verify-screen" class="auth-screen">
+    <div class="auth-container text-center">
+      <h2 class="auth-title">👷 Calculadora de Sensores</h2>
+      <h3 class="text-2xl font-bold text-amber-500 mb-4">📧 Verifica tu email</h3>
+      <p class="text-gray-300 mb-4">Hemos enviado un correo de confirmación a <span id="verify-email" class="text-amber-400"></span></p>
+      <p class="text-gray-400 text-sm mb-6">Haz clic en el enlace del correo y luego vuelve aquí.</p>
+      <button id="check-verification" class="auth-button primary w-full mb-3">Ya verifiqué, continuar</button>
+      <button id="resend-verification" class="auth-button w-full bg-transparent border border-amber-500 text-amber-500">Reenviar correo</button>
+    </div>
+  </div>
+
+  <!-- Profile screen (nombre y apellido) -->
+  <div id="profile-screen" class="auth-screen">
+    <div class="auth-container">
+      <h2 class="auth-title">👷 Calculadora de Sensores</h2>
+      <h3 class="text-2xl font-bold text-amber-500 mb-6 text-center">👤 Completa tu perfil</h3>
+      <p class="text-gray-400 text-center mb-4">Antes de continuar, dinos tu nombre</p>
+      <form id="profile-form">
+        <input type="text" id="profile-nombre" placeholder="Nombre" class="auth-input mb-4" required>
+        <input type="text" id="profile-apellido" placeholder="Apellido" class="auth-input mb-4" required>
+        <button type="submit" class="auth-button primary">Comenzar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== APLICACIÓN PRINCIPAL (solo visible cuando está autenticado) ===== -->
+  <div id="app-content" class="hidden">
+    <!-- Barra de usuario -->
+    <div class="bg-gray-900 p-4 flex justify-between items-center px-6">
+      <div>
+        <span class="text-amber-400 font-bold text-xl">👷 Calculadora Sensores</span>
+        <div class="text-sm text-gray-400 mt-1" id="welcome-message"></div>
+      </div>
+      <div class="flex items-center gap-4">
+        <span id="user-email-display" class="text-gray-300 text-sm"></span>
+        <button id="logout-btn" class="bg-red-500 px-4 py-2 rounded text-white text-sm hover:bg-red-600">Salir</button>
+      </div>
+    </div>
+
+    <!-- Contenido de la calculadora (exactamente igual que antes) -->
+    <main class="relative z-10 w-full h-full overflow-auto custom-scrollbar p-6">
+      <div class="max-w-6xl mx-auto">
+        <!-- TABS -->
+        <div class="mb-6 flex gap-2 border-b border-rgba(245, 158, 11, 0.15)" style="border-bottom: 1px solid rgba(245, 158, 11, 0.15);">
+          <button id="tab-calculator" class="tab-btn active px-4 py-3 rounded-t-lg font-semibold text-sm" style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.3); border-bottom: none; color: #f59e0b;"> ⚡ Calculadora </button>
+          <button id="tab-registry" class="tab-btn px-4 py-3 rounded-t-lg font-semibold text-sm" style="background: transparent; border: 1px solid rgba(245, 158, 11, 0.15); border-bottom: none; color: #a09585;"> 📋 Registro de Cintas </button>
+        </div>
+
+        <!-- TAB 1: CALCULATOR -->
+        <div id="calc-tab" class="tab-content">
+          <section class="mb-8 rounded-2xl p-6 sm:p-8" style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15); animation: fadeInUp 0.6s ease-out;">
+            <form id="calcForm" class="space-y-5">
+              <div>
+                <label for="beltName" class="block text-sm font-semibold mb-2" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;"> Nombre de la Cinta </label>
+                <input type="text" id="beltName" placeholder="Ej: Cinta Principal A" class="input-glow w-full px-4 py-3 rounded-xl text-base font-semibold outline-none transition-all duration-300" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;" required>
+              </div>
+              <div>
+                <label for="beltLength" class="block text-sm font-semibold mb-2" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;"> Longitud de la Cinta (metros) </label>
+                <input type="number" id="beltLength" min="1" step="0.1" placeholder="Ej: 255" class="input-glow w-full px-4 py-3 rounded-xl text-base font-semibold outline-none transition-all duration-300" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;" required>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <span class="text-xs font-medium" style="color: #706658;">Longitudes rápidas:</span>
+                <button type="button" class="preset-btn px-3 py-1 rounded-lg text-xs font-semibold transition-all duration-200 hover:scale-105" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2);" data-length="30">30 m</button>
+                <button type="button" class="preset-btn px-3 py-1 rounded-lg text-xs font-semibold transition-all duration-200 hover:scale-105" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2);" data-length="75">75 m</button>
+                <button type="button" class="preset-btn px-3 py-1 rounded-lg text-xs font-semibold transition-all duration-200 hover:scale-105" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2);" data-length="150">150 m</button>
+                <button type="button" class="preset-btn px-3 py-1 rounded-lg text-xs font-semibold transition-all duration-200 hover:scale-105" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2);" data-length="255">255 m</button>
+                <button type="button" class="preset-btn px-3 py-1 rounded-lg text-xs font-semibold transition-all duration-200 hover:scale-105" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2);" data-length="500">500 m</button>
+              </div>
+              <button type="submit" id="calculate-btn" class="w-full px-8 py-3 rounded-xl text-base font-bold tracking-wide transition-all duration-300 hover:scale-105 active:scale-95" style="background: linear-gradient(135deg, #f59e0b, #d97706); color: #0f1219; box-shadow: 0 4px 15px rgba(245, 158, 11, 0.3);"> ⚡ Calcular Sensores </button>
+            </form>
+          </section>
+
+          <div id="summary-cards" class="hidden grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6"></div>
+          <div id="visual-diagram" class="hidden mb-6 rounded-2xl p-5 sm:p-6" style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15);"></div>
+          <div id="detail-table" class="hidden rounded-2xl overflow-hidden" style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15);"></div>
+
+          <section id="cable-selection" class="hidden mb-8 rounded-2xl p-6 sm:p-8" style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15);">
+            <h2 class="text-lg font-bold mb-5 tracking-widest uppercase" style="color: #f59e0b; font-family: 'JetBrains Mono', monospace;">🔌 Seleccionar Cable Multiconductor</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label for="gaugeSelect" class="block text-sm font-semibold mb-2" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;"> Sección de Cable (mm²) </label>
+                <select id="gaugeSelect" class="input-glow w-full px-4 py-3 rounded-xl text-base font-semibold outline-none transition-all duration-300" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;">
+                  <option value="">Selecciona una sección...</option>
+                </select>
+              </div>
+              <div>
+                <label for="hilosSelect" class="block text-sm font-semibold mb-2" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;"> Cantidad de Hilos </label>
+                <select id="hilosSelect" class="input-glow w-full px-4 py-3 rounded-xl text-base font-semibold outline-none transition-all duration-300" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;" disabled>
+                  <option value="">Selecciona una sección primero...</option>
+                </select>
+              </div>
+            </div>
+            <div id="cable-info" class="mt-5 hidden rounded-lg p-4" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.33);">
+              <div class="text-sm mb-2" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;">Cable seleccionado: <span id="cable-display" style="color: #f59e0b; font-weight: bold;">—</span></div>
+              <div class="text-sm" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;">Metros de cable: <span id="cable-meters" style="color: #f59e0b; font-weight: bold;">—</span> m</div>
+              <div class="text-xs mt-2" style="color: #a09585;">Reserva de hilos: <span id="hilos-reserve" style="color: #10b981; font-weight: bold;">—</span></div>
+            </div>
+            <button id="save-belt-btn" class="w-full mt-6 px-8 py-3 rounded-xl text-base font-bold tracking-wide transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed" style="background: linear-gradient(135deg, #10b981, #059669); color: #0f1219; box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);" type="button" disabled> 💾 Guardar Información de la Cinta </button>
+          </section>
+        </div>
+
+        <!-- TAB 2: REGISTRY -->
+        <div id="registry-tab" class="tab-content hidden">
+          <div id="general-summary" class="mb-8 rounded-2xl p-6 sm:p-8 hidden" style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15);">
+            <div class="flex justify-between items-center mb-5 flex-wrap gap-3">
+              <h2 class="text-lg font-bold tracking-widest uppercase" style="color: #f59e0b; font-family: 'JetBrains Mono', monospace;">📊 Resumen General</h2>
+              <button id="export-general-btn" class="px-4 py-2 rounded-lg text-sm font-bold transition-all hover:scale-105 active:scale-95" style="background: rgba(34, 197, 94, 0.2); border: 1px solid rgba(34, 197, 94, 0.4); color: #22c55e;" type="button"> 📥 Exportar General </button>
+            </div>
+            <div id="general-summary-cards" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3"></div>
+          </div>
+
+          <section class="mb-8 rounded-2xl p-6 sm:p-8" style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15);">
+            <div class="flex justify-between items-center mb-5 flex-wrap gap-3">
+              <h2 class="text-lg font-bold tracking-widest uppercase" style="color: #f59e0b; font-family: 'JetBrains Mono', monospace;">📋 Cintas Guardadas</h2>
+            </div>
+            <div class="mb-4">
+              <label for="beltSelect" class="block text-sm font-semibold mb-2" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;"> Selecciona una Cinta para Ver Detalles </label>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <select id="beltSelect" class="input-glow flex-1 px-4 py-3 rounded-xl text-base font-semibold outline-none transition-all duration-300" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace; min-width: 200px;">
+                  <option value="">— Selecciona una cinta —</option>
+                </select>
+              </div>
+            </div>
+            <div id="registry-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            <div id="no-belts-msg" class="text-center py-12">
+              <div class="text-4xl mb-3">📭</div>
+              <p class="text-lg font-semibold" style="color: #a09585;">Aún no hay cintas guardadas</p>
+              <p class="text-sm" style="color: #706658;">Crea una cinta en la pestaña "Calculadora" para verla aquí</p>
+            </div>
+
+            <!-- Detalle de cinta seleccionada -->
+            <div id="belt-detail" class="hidden mt-8 rounded-2xl p-6 sm:p-8" style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15);">
+              <div class="flex justify-between items-center mb-6 flex-wrap gap-3">
+                <h3 id="detail-belt-name" class="text-2xl font-bold" style="color: #f5f0e8;"></h3>
+                <div class="flex gap-2 flex-wrap">
+                  <button id="export-cinta-btn" class="px-4 py-2 rounded-lg text-sm font-bold transition-all hover:scale-105 active:scale-95" style="background: rgba(34, 197, 94, 0.2); border: 1px solid rgba(34, 197, 94, 0.4); color: #22c55e;"> 📥 Exportar Cinta </button>
+                  <button id="edit-belt-btn" class="px-4 py-2 rounded-lg text-sm font-bold transition-all hover:scale-105 active:scale-95" style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.4); color: #f59e0b;"> ✏️ Editar </button>
+                  <button id="delete-belt-btn" class="px-4 py-2 rounded-lg text-sm font-bold transition-all hover:scale-105 active:scale-95" style="background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.4); color: #ef4444;"> 🗑️ Eliminar </button>
+                </div>
+              </div>
+              <div id="detail-summary-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6"></div>
+              <div id="detail-visual-diagram" class="mb-6 rounded-2xl p-5 sm:p-6" style="background: rgba(15, 18, 25, 0.5); border: 1px solid rgba(245, 158, 11, 0.15);"></div>
+              <div id="detail-view-table" class="rounded-2xl overflow-hidden mb-6" style="background: rgba(15, 18, 25, 0.5); border: 1px solid rgba(245, 158, 11, 0.15);"></div>
+              <div id="detail-cable-info" class="rounded-lg p-4" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.33);">
+                <h4 class="text-sm font-semibold mb-3" style="color: #f59e0b; font-family: 'JetBrains Mono', monospace;">🔌 Cable Seleccionado</h4>
+                <div class="space-y-2 text-sm" style="color: #d4c9b8; font-family: 'JetBrains Mono', monospace;">
+                  <div class="flex justify-between"><span>Sección:</span> <span id="detail-gauge-display" class="font-semibold">—</span></div>
+                  <div class="flex justify-between"><span>Hilos:</span> <span id="detail-hilos-display" class="font-semibold">—</span></div>
+                  <div class="flex justify-between"><span>Metros:</span> <span id="detail-meters-display" class="font-semibold">—</span></div>
+                  <div class="flex justify-between"><span>Reserva:</span> <span id="detail-reserve-display" class="font-semibold" style="color: #10b981;">—</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL DE EDICIÓN (exactamente igual) -->
+  <div id="edit-modal" class="modal-backdrop hidden" style="display: none;">
+    <div class="modal-content">
+      <div class="p-6">
+        <h2 class="text-2xl font-bold mb-6" style="color: #f59e0b;">✏️ Editar Información de la Cinta</h2>
+        <form id="edit-form" class="space-y-4">
+          <div>
+            <label for="edit-belt-name" class="block text-sm font-semibold mb-2" style="color: #d4c9b8;"> Nombre de la Cinta </label>
+            <input type="text" id="edit-belt-name" class="input-glow w-full px-4 py-2 rounded-lg text-base font-semibold outline-none" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;">
+          </div>
+          <div>
+            <label for="edit-belt-length" class="block text-sm font-semibold mb-2" style="color: #d4c9b8;"> Longitud de la Cinta (metros) </label>
+            <input type="number" id="edit-belt-length" min="1" step="0.1" class="input-glow w-full px-4 py-2 rounded-lg text-base font-semibold outline-none" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;">
+          </div>
+          <div>
+            <label for="edit-gauge" class="block text-sm font-semibold mb-2" style="color: #d4c9b8;"> Sección de Cable (mm²) </label>
+            <select id="edit-gauge" class="input-glow w-full px-4 py-2 rounded-lg text-base font-semibold outline-none" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;"> </select>
+          </div>
+          <div>
+            <label for="edit-hilos" class="block text-sm font-semibold mb-2" style="color: #d4c9b8;"> Cantidad de Hilos </label>
+            <select id="edit-hilos" class="input-glow w-full px-4 py-2 rounded-lg text-base font-semibold outline-none" style="background: rgba(15, 18, 25, 0.8); border: 2px solid rgba(245, 158, 11, 0.25); color: #f5f0e8; font-family: 'JetBrains Mono', monospace;"> </select>
+          </div>
+          <div class="flex gap-3 mt-6">
+            <button type="submit" class="flex-1 px-4 py-2 rounded-lg font-bold transition-all" style="background: #10b981; color: #0f1219;"> 💾 Guardar Cambios </button>
+            <button type="button" id="modal-close-btn" class="flex-1 px-4 py-2 rounded-lg font-bold transition-all" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3);"> ✕ Cancelar </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 🔥 CONFIGURACIÓN DE FIREBASE (TUS CREDENCIALES)
+    const firebaseConfig = {
+      apiKey: "AIzaSyCfNIuINsNKf169wSEIMwF3PsYkydt6puc",
+      authDomain: "calculadora-de-sensores.firebaseapp.com",
+      projectId: "calculadora-de-sensores",
+      storageBucket: "calculadora-de-sensores.firebasestorage.app",
+      messagingSenderId: "151645252776",
+      appId: "1:151645252776:web:c90a451fc4924e1f73e69d",
+      measurementId: "G-JYCVH3R6GV"
+    };
+
+    // Inicializar Firebase
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // ===== TOAST NOTIFICATION =====
+    function showSuccessToast(message) {
+      const existingToast = document.querySelector('.toast-notification');
+      if (existingToast) existingToast.remove();
+      const toast = document.createElement('div');
+      toast.className = 'toast-notification';
+      toast.innerHTML = `<span>✅</span><span>${message}</span>`;
+      document.body.appendChild(toast);
+      setTimeout(() => {
+        toast.classList.add('hide');
+        setTimeout(() => toast.remove(), 400);
+      }, 3000);
+    }
+
+    // ===== CABLE DATABASE =====
+    const cableDatabase = {
+      '0.5': [2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 21, 25, 30, 32, 34, 40, 42, 50, 52, 61, 65, 80, 100],
+      '0.75': [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 18, 19, 20, 21, 25, 27, 32, 34, 37, 40, 41, 42, 50, 61, 65, 80, 100],
+      '1': [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 19, 20, 21, 24, 25, 26, 27, 30, 34, 36, 37, 40, 41, 42],
+      '1.5': [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 19, 20, 21, 25, 27, 32, 34, 37, 41, 42, 50, 56, 61, 65, 80, 100],
+      '2.5': [2, 3, 4, 5, 7, 8, 10, 12, 14, 18, 21, 25, 34, 42, 50, 61, 100],
+      '4': [2, 3, 4, 5, 7, 8, 10, 12],
+      '6': [3, 4, 5, 7],
+      '10': [3, 4, 5, 7],
+      '16': [3, 4, 5, 7],
+      '25': [3, 4, 5, 7],
+      '35': [3, 4, 5, 7],
+      '50': [3, 4, 5],
+      '70': [3, 4, 5],
+      '95': [3, 4, 5],
+      '120': [4],
+      '150': [4],
+      '185': [4]
+    };
+
+    function populateBelts() {
+      for (let i = 1; i <= 6; i++) {
+        const belt = document.getElementById('belt' + i);
+        if (!belt) continue;
+        belt.innerHTML = Array(40).fill('<div class="belt-segment" style="background: rgba(245, 158, 11, 0.15);"></div>').join('');
+      }
+    }
+    populateBelts();
+
+    // ===== SENSOR CALCULATION (exactamente igual) =====
+    function calculateSensors(length) {
+      const result = {
+        length: length,
+        pullcord: { count: 0, positions: [] },
+        deviators: { count: 0, positions: [] },
+        speed: { count: 0, positions: [] },
+        jam: { count: 0, positions: [] },
+        sirens: { count: 0, positions: [] },
+        total: 0,
+        cable: { quantity: 0 }
+      };
+
+      // Pullcord simétricos
+      if (length >= 10) {
+        let N = 0;
+        let d = 0;
+        for (let n = Math.floor(length / 50) + 1; n >= 0; n--) {
+          if (n === 0) break;
+          let candidateD = (length - (n - 1) * 50) / 2;
+          if (candidateD >= 5) {
+            N = n;
+            d = candidateD;
+            break;
+          }
+        }
+        if (N > 0) {
+          for (let i = 0; i < N; i++) {
+            let pos = d + i * 50;
+            result.pullcord.positions.push(Math.round(pos * 100) / 100);
+          }
+        }
+      }
+      result.pullcord.count = result.pullcord.positions.length * 2;
+
+      // Desviadores
+      result.deviators.positions = [0];
+      if (length > 150) result.deviators.positions.push(length / 2);
+      result.deviators.positions.push(length);
+      result.deviators.count = result.deviators.positions.length * 2;
+
+      // Velocidad
+      if (length <= 200) {
+        result.speed.positions = [0];
+        result.speed.count = 1;
+      } else {
+        result.speed.positions = [0, length];
+        result.speed.count = 2;
+      }
+
+      // Atasco
+      result.jam.positions = [length];
+      result.jam.count = 1;
+
+      // Sirenas
+      result.sirens.positions = [0];
+      for (let pos = 250; pos <= length; pos += 250) result.sirens.positions.push(pos);
+      result.sirens.count = result.sirens.positions.length;
+
+      result.total = result.pullcord.count + result.deviators.count + result.speed.count + result.jam.count + result.sirens.count;
+      result.cable.quantity = Math.round(length * 1.2);
+
+      return result;
+    }
+
+    // ===== CSV EXPORT (exactamente igual) =====
+    function descargarCSV(contenido, nombreArchivo) {
+      const BOM = '\uFEFF';
+      const blob = new Blob([BOM + contenido], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      link.href = url;
+      link.download = nombreArchivo + '.csv';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportarGeneralCSV() {
+      if (!allBelts || allBelts.length === 0) return;
+      let csv = 'RESUMEN GENERAL DE CINTAS\n';
+      csv += `Exportado: ${new Date().toLocaleString()}\n\n`;
+      csv += 'RESUMEN\n';
+      csv += 'Cinta,Longitud (m),Pullcord,Desviadores,Velocidad,Atasco,Sirenas,Total Sensores\n';
+      allBelts.forEach(belt => {
+        const length = parseFloat(belt.belt_length) || 0;
+        const data = calculateSensors(length);
+        csv += `"${belt.belt_name}",${length},${data.pullcord.count},${data.deviators.count},${data.speed.count},${data.jam.count},${data.sirens.count},${data.total}\n`;
+      });
+      csv += '\n\nDETALLE DE UBICACIONES\n';
+      allBelts.forEach(belt => {
+        const length = parseFloat(belt.belt_length) || 0;
+        const data = calculateSensors(length);
+        csv += `\nCinta: "${belt.belt_name}" (${length}m)\n`;
+        csv += 'Tipo Sensor,Cantidad,Ubicaciones (metros)\n';
+        const pullcordPos = data.pullcord.positions.map(p => (Math.round(p * 100) / 100)).join('; ');
+        csv += `Pullcord,${data.pullcord.count},"${pullcordPos}"\n`;
+        const desviadorPos = data.deviators.positions.map(p => (Math.round(p * 100) / 100)).join('; ');
+        csv += `Desviadores,${data.deviators.count},"${desviadorPos}"\n`;
+        const velocidadPos = data.speed.positions.map(p => (Math.round(p * 100) / 100)).join('; ');
+        csv += `Velocidad,${data.speed.count},"${velocidadPos}"\n`;
+        const atascoPos = data.jam.positions.map(p => (Math.round(p * 100) / 100)).join('; ');
+        csv += `Atasco,${data.jam.count},"${atascoPos}"\n`;
+        const sirenasPos = data.sirens.positions.map(p => (Math.round(p * 100) / 100)).join('; ');
+        csv += `Sirenas,${data.sirens.count},"${sirenasPos}"\n`;
+      });
+      const fecha = new Date().toISOString().split('T')[0];
+      descargarCSV(csv, `Resumen_General_${fecha}`);
+      showSuccessToast('¡Resumen exportado!');
+    }
+
+    function exportarCintaCSV() {
+      if (!selectedBeltForExport) return;
+      const belt = selectedBeltForExport;
+      const length = parseFloat(belt.belt_length) || 0;
+      const data = calculateSensors(length);
+      let csv = `CINTA: "${belt.belt_name}"\n`;
+      csv += `Exportado: ${new Date().toLocaleString()}\n\n`;
+      csv += 'INFORMACIÓN GENERAL\n';
+      csv += `Longitud de Cinta (m),${length}\n`;
+      csv += `Sección de Cable (mm²),${belt.selected_gauge}\n`;
+      csv += `Cantidad de Hilos,${belt.selected_hilos}\n`;
+      csv += `Metros de Cable,${belt.cable_quantity}\n`;
+      csv += `Reserva de Hilos,${belt.selected_hilos - belt.total_sensors}\n\n`;
+      csv += 'RESUMEN DE SENSORES\n';
+      csv += `Pullcord,${data.pullcord.count}\n`;
+      csv += `Desviadores,${data.deviators.count}\n`;
+      csv += `Velocidad,${data.speed.count}\n`;
+      csv += `Atasco,${data.jam.count}\n`;
+      csv += `Sirenas,${data.sirens.count}\n`;
+      csv += `TOTAL,${data.total}\n\n`;
+      csv += 'UBICACIÓN DETALLADA DE SENSORES (en metros desde el inicio de la cinta)\n';
+      csv += `Tipo de Sensor,Ubicación (m)\n`;
+      data.pullcord.positions.forEach(pos => csv += `Pullcord,${Math.round(pos * 100) / 100}\n`);
+      data.deviators.positions.forEach(pos => csv += `Desviador,${Math.round(pos * 100) / 100}\n`);
+      data.speed.positions.forEach(pos => csv += `Velocidad,${Math.round(pos * 100) / 100}\n`);
+      data.jam.positions.forEach(pos => csv += `Atasco,${Math.round(pos * 100) / 100}\n`);
+      data.sirens.positions.forEach(pos => csv += `Sirena,${Math.round(pos * 100) / 100}\n`);
+      const safeFileName = belt.belt_name.replace(/[^\w\s-]/g, '_').replace(/\s+/g, '_');
+      const fecha = new Date().toISOString().split('T')[0];
+      descargarCSV(csv, `Cinta_${safeFileName}_${fecha}`);
+      showSuccessToast('¡Cinta exportada!');
+    }
+
+    // ===== UI STATE =====
+    let currentCalculation = null;
+    let currentEditingBelt = null;
+    let allBelts = [];
+    let selectedBeltForExport = null;
+
+    // ===== FUNCIONES DE RENDERIZADO (exactamente igual) =====
+    function renderSummaryCards(data, config, containerId = 'summary-cards') {
+      const cards = [
+        { label: 'Longitud', value: data.length + ' m', icon: '📏', color: '#f59e0b' },
+        { label: 'Pullcord', value: data.pullcord.count, icon: '🔴', color: '#ef4444' },
+        { label: 'Desviadores', value: data.deviators.count, icon: '↔️', color: '#3b82f6' },
+        { label: 'Velocidad', value: data.speed.count, icon: '⚡', color: '#10b981' },
+        { label: 'Atasco', value: data.jam.count, icon: '⚠️', color: '#f97316' },
+        { label: 'Sirenas', value: data.sirens.count, icon: '🔊', color: '#8b5cf6' },
+        { label: 'TOTAL', value: data.total, icon: '📊', color: '#f59e0b' },
+      ];
+      const container = document.getElementById(containerId);
+      container.className = 'grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3';
+      container.innerHTML = cards.map((card, i) => `
+        <div class="rounded-xl p-4 text-center" style="background: rgba(22, 26, 35, 0.95); border: 1px solid ${card.color}33; animation: fadeInUp 0.4s ease-out ${i * 0.08}s backwards;">
+          <div class="text-2xl mb-1">${card.icon}</div>
+          <div class="text-2xl font-extrabold" style="color: ${card.color}; font-family: 'JetBrains Mono', monospace;">${card.value}</div>
+          <div class="text-xs font-semibold mt-1" style="color: ${config.text_color || '#a09585'};">${card.label}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderVisualDiagram(data, config, containerId = 'visual-diagram') {
+      const container = document.getElementById(containerId);
+      const textColor = config.text_color || '#a09585';
+      const pct = (pos) => data.length === 0 ? 0 : Math.max(1, Math.min(99, (pos / data.length) * 100));
+      let sensorRows = '';
+      const types = [
+        { label: 'Pullcord', color: '#ef4444', positions: data.pullcord.positions },
+        { label: 'Desviadores', color: '#3b82f6', positions: data.deviators.positions },
+        { label: 'Velocidad', color: '#10b981', positions: data.speed.positions },
+        { label: 'Atasco', color: '#f97316', positions: data.jam.positions },
+        { label: 'Sirenas', color: '#8b5cf6', positions: data.sirens.positions }
+      ];
+      types.forEach(t => {
+        sensorRows += `<div class="mb-3"><div class="text-xs font-semibold mb-1.5" style="color: ${t.color};">${t.label}</div>`;
+        sensorRows += `<div style="position: relative; height: 28px; background: rgba(0,0,0,0.2); border-radius: 6px;">`;
+        t.positions.forEach(pos => {
+          sensorRows += `<div style="position: absolute; width: 8px; height: 8px; background: ${t.color}; border-radius: 50%; left: ${pct(pos)}%; top: 50%; transform: translate(-50%, -50%);"></div>`;
+        });
+        sensorRows += `</div></div>`;
+      });
+      container.innerHTML = `
+        <h2 class="text-sm font-bold mb-4 tracking-widest uppercase" style="color: ${textColor};">Diagrama Visual — ${data.length} m</h2>
+        <div style="background: rgba(0,0,0,0.15); padding: 16px; border-radius: 8px;">${sensorRows}</div>
+      `;
+    }
+
+    function renderDetailTable(data, config, containerId = 'detail-table') {
+      const container = document.getElementById(containerId);
+      const textColor = config.text_color || '#a09585';
+      const accentColor = config.primary_action_color || '#f59e0b';
+      const formatPositions = (positions) => positions.map(p => Math.round(p * 100) / 100 + ' m').join(' / ');
+      const rows = [
+        {
+          sensor: '🔴 Pullcord',
+          count: data.pullcord.count,
+          countNote: `(${data.pullcord.positions.length} pos. × 2 lados)`,
+          positions: formatPositions(data.pullcord.positions),
+          rule: `Cada 50m: ${data.pullcord.positions.length} posiciones`
+        },
+        {
+          sensor: '↔️ Desviadores',
+          count: data.deviators.count,
+          countNote: `(${data.deviators.positions.length} pos. × 2 lados)`,
+          positions: formatPositions(data.deviators.positions),
+          rule: data.length > 150 ? 'Extremos + mitad' : 'Solo extremos'
+        },
+        {
+          sensor: '⚡ Velocidad',
+          count: data.speed.count,
+          countNote: '',
+          positions: formatPositions(data.speed.positions),
+          rule: data.length <= 200 ? 'En inicio' : 'Inicio y final'
+        },
+        {
+          sensor: '⚠️ Atasco',
+          count: data.jam.count,
+          countNote: '',
+          positions: formatPositions(data.jam.positions),
+          rule: 'En final (cortina)'
+        },
+        {
+          sensor: '🔊 Sirenas',
+          count: data.sirens.count,
+          countNote: '',
+          positions: formatPositions(data.sirens.positions),
+          rule: 'Cada 250m'
+        }
+      ];
+      container.innerHTML = `
+        <div class="overflow-x-auto custom-scrollbar">
+          <table class="w-full text-left" style="min-width: 700px;">
+            <thead>
+              <tr style="background: rgba(245, 158, 11, 0.08); border-bottom: 2px solid ${accentColor}33;">
+                <th class="px-5 py-3 text-xs font-bold uppercase" style="color: ${accentColor};">Sensor</th>
+                <th class="px-5 py-3 text-xs font-bold uppercase text-center" style="color: ${accentColor};">Cantidad</th>
+                <th class="px-5 py-3 text-xs font-bold uppercase" style="color: ${accentColor};">Ubicaciones</th>
+                <th class="px-5 py-3 text-xs font-bold uppercase" style="color: ${accentColor};">Regla</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((row) => `
+                <tr style="border-bottom: 1px solid rgba(245, 158, 11, 0.07);">
+                  <td class="px-5 py-4 font-semibold text-sm" style="color: #f5f0e8;">${row.sensor}</td>
+                  <td class="px-5 py-4 text-center">
+                    <span class="inline-block px-3 py-1 rounded-lg text-sm font-bold" style="background: ${accentColor}15; color: ${accentColor};">${row.count}</span>
+                    ${row.countNote ? `<div class="text-xs mt-1" style="color: ${textColor};">${row.countNote}</div>` : ''}
+                  </td>
+                  <td class="px-5 py-4 text-sm" style="color: #d4c9b8;">${row.positions}</td>
+                  <td class="px-5 py-4 text-xs" style="color: ${textColor};">${row.rule}</td>
+                </tr>
+              `).join('')}
+              <tr style="background: rgba(245, 158, 11, 0.06); border-top: 2px solid ${accentColor}33;">
+                <td class="px-5 py-4 font-extrabold text-sm" style="color: ${accentColor};">📊 TOTAL</td>
+                <td class="px-5 py-4 text-center">
+                  <span class="inline-block px-4 py-1.5 rounded-lg text-lg font-extrabold" style="background: ${accentColor}25; color: ${accentColor};">${data.total}</span>
+                </td>
+                <td colspan="2" class="px-5 py-4 text-sm font-medium" style="color: ${textColor};">${data.pullcord.count} + ${data.deviators.count} + ${data.speed.count} + ${data.jam.count} + ${data.sirens.count}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderGeneralSummary(config) {
+      if (!allBelts || allBelts.length === 0) {
+        document.getElementById('general-summary').classList.add('hidden');
+        return;
+      }
+      let totalLength = 0, totalPullcord = 0, totalDeviators = 0, totalSpeed = 0, totalJam = 0, totalSirens = 0, totalSensors = 0;
+      allBelts.forEach(belt => {
+        const length = parseFloat(belt.belt_length) || 0;
+        const data = calculateSensors(length);
+        totalLength += length;
+        totalPullcord += data.pullcord.count;
+        totalDeviators += data.deviators.count;
+        totalSpeed += data.speed.count;
+        totalJam += data.jam.count;
+        totalSirens += data.sirens.count;
+        totalSensors += data.total;
+      });
+      const cards = [
+        { label: 'Longitud', value: totalLength + ' m', icon: '📏', color: '#3b82f6' },
+        { label: 'Pullcord', value: totalPullcord, icon: '🔴', color: '#ef4444' },
+        { label: 'Desviadores', value: totalDeviators, icon: '↔️', color: '#3b82f6' },
+        { label: 'Velocidad', value: totalSpeed, icon: '⚡', color: '#10b981' },
+        { label: 'Atasco', value: totalJam, icon: '⚠️', color: '#f97316' },
+        { label: 'Sirenas', value: totalSirens, icon: '🔊', color: '#8b5cf6' },
+        { label: 'TOTAL', value: totalSensors, icon: '📊', color: '#f59e0b' },
+      ];
+      const container = document.getElementById('general-summary-cards');
+      container.innerHTML = cards.map((card, i) => `
+        <div class="rounded-xl p-4 text-center" style="background: rgba(22, 26, 35, 0.95); border: 1px solid ${card.color}33; animation: fadeInUp 0.4s ease-out ${i * 0.08}s backwards;">
+          <div class="text-2xl mb-1">${card.icon}</div>
+          <div class="text-2xl font-extrabold" style="color: ${card.color};">${card.value}</div>
+          <div class="text-xs font-semibold mt-1" style="color: ${config.text_color || '#a09585'};">${card.label}</div>
+        </div>
+      `).join('');
+      document.getElementById('general-summary').classList.remove('hidden');
+    }
+
+    function updateGaugeSelect(selectId = 'gaugeSelect') {
+      const select = document.getElementById(selectId);
+      select.innerHTML = '<option value="">Selecciona una sección...</option>';
+      Object.keys(cableDatabase).sort((a, b) => parseFloat(a) - parseFloat(b)).forEach(gauge => {
+        select.innerHTML += `<option value="${gauge}">${gauge} mm²</option>`;
+      });
+    }
+
+    function updateHilosSelect(selectId = 'hilosSelect', gaugeSelectId = 'gaugeSelect') {
+      const gauge = document.getElementById(gaugeSelectId).value;
+      const hilosSelect = document.getElementById(selectId);
+      if (!gauge || !currentCalculation) {
+        hilosSelect.disabled = true;
+        hilosSelect.innerHTML = '<option value="">Selecciona una sección primero...</option>';
+        return;
+      }
+      const minRequired = currentCalculation.total + 5;
+      const availableHilos = cableDatabase[gauge] || [];
+      const hilos = availableHilos.filter(h => h >= minRequired);
+      hilosSelect.disabled = false;
+      if (hilos.length === 0) {
+        hilosSelect.innerHTML = '<option value="">No hay opciones disponibles para esta sección</option>';
+        return;
+      }
+      hilosSelect.innerHTML = '<option value="">Selecciona cantidad...</option>';
+      hilos.forEach(numHilos => {
+        hilosSelect.innerHTML += `<option value="${numHilos}">${numHilos} hilos (${numHilos - currentCalculation.total} reserva)</option>`;
+      });
+    }
+
+    function updateCableInfo() {
+      const gauge = document.getElementById('gaugeSelect').value;
+      const hilos = document.getElementById('hilosSelect').value;
+      const infoDiv = document.getElementById('cable-info');
+      if (!gauge || !hilos) {
+        infoDiv.classList.add('hidden');
+        document.getElementById('save-belt-btn').disabled = true;
+        return;
+      }
+      document.getElementById('cable-display').textContent = `${hilos} × ${gauge} mm²`;
+      document.getElementById('cable-meters').textContent = currentCalculation.cable.quantity;
+      document.getElementById('hilos-reserve').textContent = `${hilos - currentCalculation.total} hilos`;
+      infoDiv.classList.remove('hidden');
+      document.getElementById('save-belt-btn').disabled = false;
+    }
+
+    // ===== FUNCIONES DE AUTENTICACIÓN =====
+    const authScreens = {
+      loading: document.getElementById('loading-screen'),
+      login: document.getElementById('login-screen'),
+      register: document.getElementById('register-screen'),
+      verify: document.getElementById('verify-screen'),
+      profile: document.getElementById('profile-screen')
+    };
+
+    function showAuthScreen(screenName) {
+      Object.values(authScreens).forEach(s => s.classList.remove('active'));
+      authScreens[screenName].classList.add('active');
+    }
+
+    // Google login con redirección (más fiable)
+    document.getElementById('google-login').addEventListener('click', () => {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      auth.signInWithRedirect(provider);
+    });
+
+    // Manejar el resultado de la redirección
+    auth.getRedirectResult().then((result) => {
+      if (result.user) {
+        console.log('Redirect login exitoso', result.user);
+        // El observer se encargará del flujo
+      }
+    }).catch((error) => {
+      console.error('Error en redirect:', error);
+    });
+
+    // Cambio entre pantallas
+    document.getElementById('show-register').addEventListener('click', () => showAuthScreen('register'));
+    document.getElementById('show-login').addEventListener('click', () => showAuthScreen('login'));
+
+    // Registro con email
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('register-email').value;
+      const password = document.getElementById('register-password').value;
+      try {
+        const userCredential = await auth.createUserWithEmailAndPassword(email, password);
+        await userCredential.user.sendEmailVerification();
+        document.getElementById('verify-email').textContent = email;
+        showAuthScreen('verify');
+      } catch (error) {
+        alert('Error al registrar: ' + error.message);
+      }
+    });
+
+    // Login con email
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
+      try {
+        await auth.signInWithEmailAndPassword(email, password);
+        // El observer se encarga
+      } catch (error) {
+        alert('Error al iniciar sesión: ' + error.message);
+      }
+    });
+
+    // Verificación de email
+    document.getElementById('check-verification').addEventListener('click', async () => {
+      const user = auth.currentUser;
+      if (!user) return;
+      await user.reload();
+      if (user.emailVerified) {
+        await checkUserProfile(user);
+      } else {
+        alert('Aún no has verificado tu correo.');
+      }
+    });
+
+    document.getElementById('resend-verification').addEventListener('click', async () => {
+      const user = auth.currentUser;
+      if (user) {
+        await user.sendEmailVerification();
+        alert('Correo reenviado.');
+      }
+    });
+
+    // Perfil (nombre/apellido)
+    document.getElementById('profile-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nombre = document.getElementById('profile-nombre').value;
+      const apellido = document.getElementById('profile-apellido').value;
+      const user = auth.currentUser;
+      if (user) {
+        try {
+          await db.collection('usuarios').doc(user.uid).set({
+            nombre, apellido,
+            email: user.email,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          // Después de guardar, mostrar la app directamente
+          document.getElementById('welcome-message').textContent = `Bienvenido, ${nombre} ${apellido}`;
+          document.getElementById('user-email-display').textContent = user.email;
+          document.getElementById('app-content').classList.remove('hidden');
+          Object.values(authScreens).forEach(s => s.classList.remove('active'));
+        } catch (error) {
+          alert('Error guardando perfil: ' + error.message);
+        }
+      }
+    });
+
+    // Cerrar sesión
+    document.getElementById('logout-btn').addEventListener('click', () => auth.signOut());
+
+    function getFallbackName(user) {
+      const displayName = user.displayName ? user.displayName.trim() : '';
+      if (displayName) return displayName;
+      if (user.email) return user.email.split('@')[0];
+      return 'Usuario';
+    }
+
+    async function checkUserProfile(user) {
+      const doc = await db.collection('usuarios').doc(user.uid).get();
+      if (doc.exists) {
+        const data = doc.data() || {};
+        const nombre = data.nombre || getFallbackName(user);
+        const apellido = data.apellido || '';
+        // Actualizar mensaje de bienvenida
+        document.getElementById('welcome-message').textContent = `Bienvenido, ${nombre} ${apellido}`;
+        document.getElementById('user-email-display').textContent = user.email;
+        // Mostrar la app
+        document.getElementById('app-content').classList.remove('hidden');
+        // Ocultar todas las pantallas de auth
+        Object.values(authScreens).forEach(s => s.classList.remove('active'));
+      } else {
+        // Si no tiene perfil, mostrar pantalla de perfil
+        if (user.displayName) {
+          const parts = user.displayName.split(' ');
+          document.getElementById('profile-nombre').value = parts.shift() || '';
+          document.getElementById('profile-apellido').value = parts.join(' ');
+        }
+        showAuthScreen('profile');
+      }
+    }
+
+    // Observador de autenticación
+    auth.onAuthStateChanged(async (user) => {
+      if (user) {
+        console.log('Usuario autenticado:', user.email);
+        // Usuario autenticado
+        const isGoogleUser = user.providerData.some(p => p.providerId === 'google.com');
+        if (!isGoogleUser && !user.emailVerified) {
+          document.getElementById('verify-email').textContent = user.email;
+          showAuthScreen('verify');
+          return;
+        }
+        // Verificar si tiene perfil
+        await checkUserProfile(user);
+        // Cargar cintas del usuario en tiempo real
+        db.collection('cintas')
+          .where('userId', '==', user.uid)
+          .onSnapshot(snapshot => {
+            allBelts = snapshot.docs.map(doc => ({ __backendId: doc.id, ...doc.data() }));
+            updateBeltSelectOptions();
+            const config = window.elementSdk ? window.elementSdk.config : defaultConfig;
+            renderGeneralSummary(config);
+            if (allBelts.length === 0) {
+              document.getElementById('no-belts-msg').classList.remove('hidden');
+              document.getElementById('registry-list').innerHTML = '';
+            } else {
+              document.getElementById('no-belts-msg').classList.add('hidden');
+            }
+            loadBeltsForRegistry();
+          }, error => {
+            console.error('Error al cargar cintas:', error);
+          });
+      } else {
+        console.log('No autenticado');
+        // No autenticado
+        document.getElementById('app-content').classList.add('hidden');
+        showAuthScreen('login');
+        allBelts = [];
+        updateBeltSelectOptions();
+        loadBeltsForRegistry();
+      }
+    });
+
+    // ===== FUNCIONES CRUD CON FIRESTORE =====
+    async function saveBelt() {
+      const beltName = document.getElementById('beltName').value.trim();
+      const gauge = document.getElementById('gaugeSelect').value;
+      const hilos = document.getElementById('hilosSelect').value;
+      if (!beltName || !currentCalculation || !gauge || !hilos) return;
+
+      const btn = document.getElementById('save-belt-btn');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="loading-spinner"></span> Guardando...';
+
+      const user = auth.currentUser;
+      if (!user) {
+        alert('Debes iniciar sesión');
+        btn.disabled = false;
+        btn.innerHTML = '💾 Guardar Información de la Cinta';
+        return;
+      }
+
+      const record = {
+        belt_name: beltName,
+        belt_length: currentCalculation.length,
+        total_sensors: currentCalculation.total,
+        selected_gauge: gauge,
+        selected_hilos: parseInt(hilos),
+        cable_quantity: currentCalculation.cable.quantity,
+        userId: user.uid,
+        created_at: firebase.firestore.FieldValue.serverTimestamp()
+      };
+
+      try {
+        await db.collection('cintas').add(record);
+        // Limpiar formulario
+        document.getElementById('beltName').value = '';
+        document.getElementById('beltLength').value = '';
+        document.getElementById('gaugeSelect').value = '';
+        document.getElementById('hilosSelect').value = '';
+        document.getElementById('cable-selection').classList.add('hidden');
+        document.getElementById('summary-cards').classList.add('hidden');
+        document.getElementById('detail-table').classList.add('hidden');
+        document.getElementById('visual-diagram').classList.add('hidden');
+        document.getElementById('cable-info').classList.add('hidden');
+
+        btn.innerHTML = '✅ ¡Guardada!';
+        showSuccessToast('¡Cinta guardada con éxito!');
+        setTimeout(() => {
+          btn.innerHTML = '💾 Guardar Información de la Cinta';
+          btn.disabled = true;
+        }, 2000);
+      } catch (error) {
+        console.error('Error al guardar:', error);
+        btn.innerHTML = '❌ Error al guardar';
+        setTimeout(() => {
+          btn.innerHTML = '💾 Guardar Información de la Cinta';
+          btn.disabled = false;
+        }, 2000);
+      }
+    }
+
+    async function updateBelt(updatedBelt) {
+      try {
+        await db.collection('cintas').doc(updatedBelt.__backendId).update(updatedBelt);
+        showSuccessToast('¡Cinta editada con éxito!');
+      } catch (error) {
+        alert('Error al editar: ' + error.message);
+      }
+    }
+
+    async function deleteBelt(belt) {
+      if (!confirm('¿Eliminar cinta "' + belt.belt_name + '"?')) return;
+      const btn = document.getElementById('delete-belt-btn');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="loading-spinner"></span>';
+      try {
+        await db.collection('cintas').doc(belt.__backendId).delete();
+        document.getElementById('belt-detail').classList.add('hidden');
+        document.getElementById('beltSelect').value = '';
+        loadBeltsForRegistry();
+        btn.innerHTML = '🗑️ Eliminar';
+        btn.disabled = false;
+        showSuccessToast('¡Cinta eliminada con éxito!');
+      } catch (error) {
+        console.error('Error al eliminar:', error);
+        btn.innerHTML = '❌ Error';
+        btn.disabled = false;
+      }
+    }
+
+    // ===== FUNCIONES DE UI (sin cambios) =====
+    function updateBeltSelectOptions() {
+      const select = document.getElementById('beltSelect');
+      select.innerHTML = '<option value="">— Selecciona una cinta —</option>';
+      allBelts.forEach(belt => {
+        select.innerHTML += `<option value="${belt.__backendId}">${belt.belt_name} (${belt.belt_length}m)</option>`;
+      });
+    }
+
+    function loadBeltsForRegistry() {
+      const registryList = document.getElementById('registry-list');
+      const noMsg = document.getElementById('no-belts-msg');
+      if (allBelts.length === 0) {
+        registryList.innerHTML = '';
+        noMsg.classList.remove('hidden');
+      } else {
+        noMsg.classList.add('hidden');
+        registryList.innerHTML = allBelts.map(belt => `
+          <div class="rounded-lg p-4 cursor-pointer transition-all duration-200 hover:scale-105" 
+               data-id="${belt.__backendId}"
+               style="background: rgba(22, 26, 35, 0.9); border: 1px solid rgba(245, 158, 11, 0.15);">
+            <h3 class="text-lg font-bold" style="color: #f5f0e8;">${belt.belt_name}</h3>
+            <div class="text-sm mt-2" style="color: #a09585;">
+              <div>📏 ${belt.belt_length} m</div>
+              <div>📊 ${belt.total_sensors} sensores</div>
+              <div>🔌 ${belt.selected_hilos} × ${belt.selected_gauge} mm²</div>
+            </div>
+          </div>
+        `).join('');
+        registryList.querySelectorAll('div[data-id]').forEach(card => {
+          card.addEventListener('click', () => {
+            const id = card.dataset.id;
+            const belt = allBelts.find(b => b.__backendId === id);
+            if (belt) showBeltDetail(belt);
+          });
+        });
+      }
+    }
+
+    function showBeltDetail(belt) {
+      document.getElementById('belt-detail').classList.remove('hidden');
+      document.getElementById('detail-belt-name').textContent = belt.belt_name;
+      document.getElementById('beltSelect').value = belt.__backendId;
+      selectedBeltForExport = belt;
+      
+      const length = parseFloat(belt.belt_length) || 0;
+      const data = calculateSensors(length);
+      const config = window.elementSdk ? window.elementSdk.config : defaultConfig;
+      
+      renderSummaryCards(data, config, 'detail-summary-cards');
+      renderVisualDiagram(data, config, 'detail-visual-diagram');
+      renderDetailTable(data, config, 'detail-view-table');
+
+      document.getElementById('detail-gauge-display').textContent = `${belt.selected_gauge} mm²`;
+      document.getElementById('detail-hilos-display').textContent = `${belt.selected_hilos} hilos`;
+      document.getElementById('detail-meters-display').textContent = `${belt.cable_quantity} m`;
+      document.getElementById('detail-reserve-display').textContent = `${belt.selected_hilos - belt.total_sensors} hilos`;
+    }
+
+    function openEditModal(belt) {
+      currentEditingBelt = belt;
+      document.getElementById('edit-belt-name').value = belt.belt_name;
+      document.getElementById('edit-belt-length').value = belt.belt_length;
+      updateGaugeSelect('edit-gauge');
+      document.getElementById('edit-gauge').value = belt.selected_gauge;
+      
+      const minRequired = belt.total_sensors + 5;
+      const hilos = cableDatabase[belt.selected_gauge].filter(h => h >= minRequired);
+      const hilosSelect = document.getElementById('edit-hilos');
+      hilosSelect.innerHTML = '';
+      hilos.forEach(numHilos => {
+        const selected = numHilos === belt.selected_hilos ? ' selected' : '';
+        hilosSelect.innerHTML += `<option value="${numHilos}"${selected}>${numHilos} hilos (${numHilos - belt.total_sensors} reserva)</option>`;
+      });
+
+      document.getElementById('edit-gauge').removeEventListener('change', updateHilosSelectForEdit);
+      document.getElementById('edit-gauge').addEventListener('change', updateHilosSelectForEdit);
+      document.getElementById('edit-modal').style.display = 'flex';
+    }
+
+    function updateHilosSelectForEdit() {
+      const gauge = document.getElementById('edit-gauge').value;
+      const hilosSelect = document.getElementById('edit-hilos');
+      if (!gauge || !currentEditingBelt) {
+        hilosSelect.disabled = true;
+        hilosSelect.innerHTML = '<option value="">Selecciona una sección primero...</option>';
+        return;
+      }
+      const minRequired = currentEditingBelt.total_sensors + 5;
+      const hilos = cableDatabase[gauge].filter(h => h >= minRequired);
+      hilosSelect.disabled = false;
+      hilosSelect.innerHTML = '';
+      hilos.forEach(numHilos => {
+        hilosSelect.innerHTML += `<option value="${numHilos}">${numHilos} hilos (${numHilos - currentEditingBelt.total_sensors} reserva)</option>`;
+      });
+    }
+
+    document.getElementById('edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newName = document.getElementById('edit-belt-name').value.trim();
+      const newLength = parseFloat(document.getElementById('edit-belt-length').value);
+      const newGauge = document.getElementById('edit-gauge').value;
+      const newHilos = parseInt(document.getElementById('edit-hilos').value);
+      if (!newName || !newLength || newLength <= 0 || !newGauge || !newHilos) return;
+      const newData = calculateSensors(newLength);
+      const updatedBelt = {
+        ...currentEditingBelt,
+        belt_name: newName,
+        belt_length: newLength,
+        total_sensors: newData.total,
+        selected_gauge: newGauge,
+        selected_hilos: newHilos,
+        cable_quantity: newData.cable.quantity
+      };
+      await updateBelt(updatedBelt);
+      document.getElementById('edit-modal').style.display = 'none';
+      showBeltDetail(updatedBelt);
+    });
+
+    document.getElementById('modal-close-btn').addEventListener('click', () => {
+      document.getElementById('edit-modal').style.display = 'none';
+    });
+
+    document.getElementById('edit-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'edit-modal') document.getElementById('edit-modal').style.display = 'none';
+    });
+
+    // ===== EVENTOS DE LA CALCULADORA (sin cambios) =====
+    const form = document.getElementById('calcForm');
+    const beltNameInput = document.getElementById('beltName');
+    const beltLengthInput = document.getElementById('beltLength');
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const length = parseFloat(beltLengthInput.value);
+      if (!length || length <= 0) return;
+      currentCalculation = calculateSensors(length);
+      const config = window.elementSdk ? window.elementSdk.config : defaultConfig;
+      renderSummaryCards(currentCalculation, config, 'summary-cards');
+      renderVisualDiagram(currentCalculation, config, 'visual-diagram');
+      renderDetailTable(currentCalculation, config, 'detail-table');
+      updateGaugeSelect('gaugeSelect');
+      updateHilosSelect('hilosSelect', 'gaugeSelect');
+      document.getElementById('summary-cards').classList.remove('hidden');
+      document.getElementById('visual-diagram').classList.remove('hidden');
+      document.getElementById('detail-table').classList.remove('hidden');
+      document.getElementById('cable-selection').classList.remove('hidden');
+      document.getElementById('cable-info').classList.add('hidden');
+      document.getElementById('save-belt-btn').disabled = true;
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        beltLengthInput.value = btn.dataset.length;
+      });
+    });
+
+    document.getElementById('gaugeSelect').addEventListener('change', () => updateHilosSelect('hilosSelect', 'gaugeSelect'));
+    document.getElementById('hilosSelect').addEventListener('change', updateCableInfo);
+
+    // Tabs
+    const tabCalculator = document.getElementById('tab-calculator');
+    const tabRegistry = document.getElementById('tab-registry');
+    const calcTab = document.getElementById('calc-tab');
+    const registryTab = document.getElementById('registry-tab');
+
+    tabCalculator.addEventListener('click', () => {
+      calcTab.classList.remove('hidden');
+      registryTab.classList.add('hidden');
+      tabCalculator.classList.add('active');
+      tabRegistry.classList.remove('active');
+    });
+
+    tabRegistry.addEventListener('click', () => {
+      calcTab.classList.add('hidden');
+      registryTab.classList.remove('hidden');
+      tabRegistry.classList.add('active');
+      tabCalculator.classList.remove('active');
+      loadBeltsForRegistry();
+    });
+
+    // Botones de detalle
+    document.getElementById('save-belt-btn').addEventListener('click', saveBelt);
+    document.getElementById('export-general-btn').addEventListener('click', exportarGeneralCSV);
+    document.getElementById('export-cinta-btn').addEventListener('click', () => {
+      if (selectedBeltForExport) exportarCintaCSV();
+    });
+    document.getElementById('edit-belt-btn').addEventListener('click', () => {
+      if (selectedBeltForExport) openEditModal(selectedBeltForExport);
+    });
+    document.getElementById('delete-belt-btn').addEventListener('click', () => {
+      if (selectedBeltForExport) deleteBelt(selectedBeltForExport);
+    });
+    document.getElementById('beltSelect').addEventListener('change', (e) => {
+      if (!e.target.value) {
+        document.getElementById('belt-detail').classList.add('hidden');
+        return;
+      }
+      const belt = allBelts.find(b => b.__backendId === e.target.value);
+      if (belt) {
+        selectedBeltForExport = belt;
+        showBeltDetail(belt);
+      }
+    });
+
+    // ===== ELEMENT SDK (sin cambios) =====
+    const defaultConfig = {
+      app_title: 'Calculadora de Sensores',
+      subtitle_text: 'Cintas Transportadoras',
+      background_color: '#0f1219',
+      surface_color: '#161a23',
+      text_color: '#a09585',
+      primary_action_color: '#f59e0b',
+      secondary_action_color: '#d97706',
+      font_family: 'Outfit',
+      font_size: 16
+    };
+
+    async function onConfigChange(config) {
+      const c = { ...defaultConfig, ...config };
+      document.body.style.background = c.background_color;
+      const titleEl = document.getElementById('app-title');
+      titleEl.textContent = c.app_title;
+      titleEl.style.fontFamily = `${c.font_family}, Outfit, sans-serif`;
+      titleEl.style.fontSize = `${c.font_size * 2.2}px`;
+      const subEl = document.getElementById('subtitle-text');
+      subEl.textContent = c.subtitle_text;
+      subEl.style.fontFamily = `${c.font_family}, Outfit, sans-serif`;
+      if (auth.currentUser) renderGeneralSummary(c);
+    }
+
+    function mapToCapabilities(config) {
+      return {
+        recolorables: [
+          { get: () => (window.elementSdk?.config.background_color || defaultConfig.background_color), set: (v) => { if (window.elementSdk) window.elementSdk.setConfig({ background_color: v }); } },
+          { get: () => (window.elementSdk?.config.text_color || defaultConfig.text_color), set: (v) => { if (window.elementSdk) window.elementSdk.setConfig({ text_color: v }); } },
+          { get: () => (window.elementSdk?.config.primary_action_color || defaultConfig.primary_action_color), set: (v) => { if (window.elementSdk) window.elementSdk.setConfig({ primary_action_color: v }); } }
+        ],
+        borderables: [],
+        fontEditable: { get: () => (window.elementSdk?.config.font_family || defaultConfig.font_family), set: (v) => { if (window.elementSdk) window.elementSdk.setConfig({ font_family: v }); } },
+        fontSizeable: { get: () => (window.elementSdk?.config.font_size || defaultConfig.font_size), set: (v) => { if (window.elementSdk) window.elementSdk.setConfig({ font_size: v }); } }
+      };
+    }
+
+    function mapToEditPanelValues(config) {
+      const c = { ...defaultConfig, ...config };
+      return new Map([
+        ['app_title', c.app_title],
+        ['subtitle_text', c.subtitle_text]
+      ]);
+    }
+
+    if (window.elementSdk) {
+      window.elementSdk.init({ defaultConfig, onConfigChange, mapToCapabilities, mapToEditPanelValues });
+    }
+
+    // Mostrar pantalla de carga inicial
+    showAuthScreen('loading');
+  </script>
+  <!-- Scripts adicionales (pueden ser necesarios para el SDK) -->
+  <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9cea2637a65b49c2',t:'MTc3MTIxNDU0NC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script>
+</body>
+</html>
